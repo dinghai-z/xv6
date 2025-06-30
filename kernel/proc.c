@@ -295,6 +295,9 @@ fork(void)
 
   np->state = RUNNABLE;
 
+  // Copy trace mask from parent to child.
+  np->trace_mask = p->trace_mask;
+
   release(&np->lock);
 
   return pid;
@@ -693,3 +696,19 @@ procdump(void)
     printf("\n");
   }
 }
+
+uint64 getnproc(){
+  uint64 nproc = 0;     // number of process
+  struct proc *p;
+  for(p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if(p->state != UNUSED) {
+      nproc++;
+    }
+    //释放锁
+    release(&p->lock);
+  }
+  return nproc;
+}
+
+

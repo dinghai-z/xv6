@@ -6,6 +6,8 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "syscall.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -95,3 +97,41 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+//trace system calls
+uint64    
+sys_trace(void)
+{
+  int mask;
+
+  argint(0, &mask);
+  
+  struct proc *p = myproc();
+  p->trace_mask = mask;
+
+  return 0;
+}
+
+//
+uint64    
+sys_sysinfo(void)
+{
+  uint64 addr;
+
+  argaddr(0, &addr);
+  
+  uint64 freemem = getfreemem();   // amount of free memory (bytes)
+  uint64 nproc = getnproc();     // number of process
+  struct sysinfo info = {
+    .freemem = freemem,
+    .nproc = nproc,
+  };
+
+  struct proc *p = myproc();
+  if(copyout(p->pagetable, addr, (char *)&info, sizeof(info)) < 0)
+      return -1;
+
+  return 0;
+}
+
+
