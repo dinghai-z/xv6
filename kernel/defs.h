@@ -178,6 +178,18 @@ uint64          walkaddr(pagetable_t, uint64);
 int             copyout(pagetable_t, uint64, char *, uint64);
 int             copyin(pagetable_t, char *, uint64, uint64);
 int             copyinstr(pagetable_t, char *, uint64, uint64);
+void            vmprint(pagetable_t pagetable);
+void            process_kvminit(pagetable_t pagetable);
+void            process_kvmmap(pagetable_t pagetable, uint64 va, uint64 pa, uint64 sz, int perm);
+void            process_kvminithart(pagetable_t pagetable);
+uint64          process_kvmpa(pagetable_t pagetable, uint64 va);
+void            kernel_freewalk(pagetable_t pagetable);
+int             vmcopypte(pagetable_t old, pagetable_t new, uint64 start, uint64 sz);
+uint64          vmunmap(pagetable_t pagetable, uint64 oldsz, uint64 newsz);
+
+//vmcopyin.c
+int             copyin_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len);
+int             copyinstr_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max);
 
 // plic.c
 void            plicinit(void);

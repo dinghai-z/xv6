@@ -25,23 +25,23 @@ extern char trampoline[]; // trampoline.S
 void
 procinit(void)
 {
-  struct proc *p;
+  // struct proc *p;
   
-  initlock(&pid_lock, "nextpid");
-  for(p = proc; p < &proc[NPROC]; p++) {
-      initlock(&p->lock, "proc");
+  // initlock(&pid_lock, "nextpid");
+  // for(p = proc; p < &proc[NPROC]; p++) {
+  //     initlock(&p->lock, "proc");
 
-      // Allocate a page for the process's kernel stack.
-      // Map it high in memory, followed by an invalid
-      // guard page.
-      char *pa = kalloc();
-      if(pa == 0)
-        panic("kalloc");
-      uint64 va = KSTACK((int) (p - proc));
-      kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
-      p->kstack = va;
-  }
-  kvminithart();
+  //     // Allocate a page for the process's kernel stack.
+  //     // Map it high in memory, followed by an invalid
+  //     // guard page.
+  //     char *pa = kalloc();
+  //     if(pa == 0)
+  //       panic("kalloc");
+  //     uint64 va = KSTACK((int) (p - proc));
+  //     kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
+  //     p->kstack = va;
+  // }
+  // kvminithart();
 }
 
 // Must be called with interrupts disabled,
@@ -121,6 +121,22 @@ found:
     return 0;
   }
 
+  // An empty kernel page table.
+  p->kernel_pagetable = (pagetable_t) kalloc();
+  if(p->kernel_pagetable == 0){
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  memset(p->kernel_pagetable, 0, PGSIZE);
+  //initialize the kernel page table 
+  process_kvminit(p->kernel_pagetable);
+
+  uint64 kstack_va = KSTACK((int) (0));
+  char *kstack_pa = kalloc();
+  process_kvmmap(p->kernel_pagetable, kstack_va, (uint64)kstack_pa, PGSIZE, PTE_R | PTE_W);
+  p->kstack = kstack_va;
+  
   // Set up new context to start executing at forkret,
   // which returns to user space.
   memset(&p->context, 0, sizeof(p->context));
@@ -150,6 +166,19 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+
+  if(p->kernel_pagetable){
+    //释放内核栈
+    void *kstack_pa = (void *)process_kvmpa(p->kernel_pagetable, p->kstack);
+    kfree(kstack_pa);
+    p->kstack = 0;
+
+    kernel_freewalk(p->kernel_pagetable);
+    p->kernel_pagetable = 0;
+  } else {
+    panic("freeproc: kernel_pagetable is null");
+  }
+  
 }
 
 // Create a user page table for a given process,
@@ -221,6 +250,10 @@ userinit(void)
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
 
+  if(vmcopypte(p->pagetable, p->kernel_pagetable, 0, p->sz) == -1){
+    printf("userinit vmcopypte error");
+  }
+
   // prepare for the very first "return" from kernel to user.
   p->trapframe->epc = 0;      // user program counter
   p->trapframe->sp = PGSIZE;  // user stack pointer
@@ -242,12 +275,18 @@ growproc(int n)
   struct proc *p = myproc();
 
   sz = p->sz;
+  uint oldsz = sz;
   if(n > 0){
     if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
     }
+    if(vmcopypte(p->pagetable, p->kernel_pagetable, oldsz, n)){
+      uvmdealloc(p->pagetable, sz, oldsz);
+      return -1;
+    }
   } else if(n < 0){
-    sz = uvmdealloc(p->pagetable, sz, sz + n);
+    uvmdealloc(p->pagetable, sz, sz + n);
+    sz = vmunmap(p->kernel_pagetable, sz, sz + n);
   }
   p->sz = sz;
   return 0;
@@ -268,7 +307,7 @@ fork(void)
   }
 
   // Copy user memory from parent to child.
-  if(uvmcopy(p->pagetable, np->pagetable, p->sz) < 0){
+  if(uvmcopy(p->pagetable, np->pagetable, p->sz) < 0 || vmcopypte(np->pagetable, np->kernel_pagetable, 0, p->sz) < 0){
     freeproc(np);
     release(&np->lock);
     return -1;
@@ -473,7 +512,9 @@ scheduler(void)
         // before jumping back to us.
         p->state = RUNNING;
         c->proc = p;
+        process_kvminithart(p->kernel_pagetable);
         swtch(&c->context, &p->context);
+        kvminithart();
 
         // Process is done running for now.
         // It should have changed its p->state before coming back.
