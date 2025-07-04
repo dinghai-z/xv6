@@ -5,8 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
-#include "proc.h"
 #include "spinlock.h"
+#include "proc.h"
 
 /*
  * the kernel's page table.
@@ -393,8 +393,8 @@ copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
   uint64 n, va0, pa0;
 
-  if(is_lazy_allocated((uint64)dst)){
-    alloc4lazy((uint64)dst);
+  if(is_lazy_allocated(srcva)){
+    alloc4lazy(srcva);
   }
 
   while(len > 0){
@@ -461,6 +461,7 @@ int is_lazy_allocated(uint64 va){
   struct proc *p = myproc();
   pte_t *pte;
   return va < p->sz && ((pte = walk(p->pagetable, va, 0)) == 0 || (*pte & PTE_V) == 0);
+  return 0;
 }
 
 void alloc4lazy(uint64 va){
