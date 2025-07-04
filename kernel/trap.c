@@ -69,13 +69,9 @@ usertrap(void)
     // ok
   } else if(r_scause() == 13 || r_scause() == 15){
     uint64 error_addr = r_stval();
-    char *mem = kalloc();
-    if(mem == 0){
-      p->killed = 1;
-    }
-    memset(mem, 0, PGSIZE);
-    if(error_addr >= p->sz || mappages(p->pagetable, PGROUNDDOWN(error_addr), PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){
-      kfree(mem);
+    if(is_lazy_allocated(error_addr)){
+      alloc4lazy(error_addr);
+    } else {
       p->killed = 1;
     }
   } else {

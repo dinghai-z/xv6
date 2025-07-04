@@ -5,6 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
+#include "proc.h"
+#include "spinlock.h"
 
 /*
  * the kernel's page table.
@@ -319,9 +321,11 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
-      panic("uvmcopy: pte should exist");
+      // panic("uvmcopy: pte should exist");
+      continue;
     if((*pte & PTE_V) == 0)
-      panic("uvmcopy: page not present");
+      // panic("uvmcopy: page not present");
+      continue;
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
     if((mem = kalloc()) == 0)
@@ -360,6 +364,10 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
   uint64 n, va0, pa0;
 
+  if(is_lazy_allocated(dstva)){
+    alloc4lazy(dstva);
+  }
+
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
     pa0 = walkaddr(pagetable, va0);
@@ -384,6 +392,10 @@ int
 copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
   uint64 n, va0, pa0;
+
+  if(is_lazy_allocated((uint64)dst)){
+    alloc4lazy((uint64)dst);
+  }
 
   while(len > 0){
     va0 = PGROUNDDOWN(srcva);
@@ -442,5 +454,25 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return 0;
   } else {
     return -1;
+  }
+}
+
+int is_lazy_allocated(uint64 va){
+  struct proc *p = myproc();
+  pte_t *pte;
+  return va < p->sz && ((pte = walk(p->pagetable, va, 0)) == 0 || (*pte & PTE_V) == 0);
+}
+
+void alloc4lazy(uint64 va){
+  struct proc *p = myproc();
+  char *mem = kalloc();
+  if(mem == 0){
+    p->killed = 1;
+    return;
+  }
+  memset(mem, 0, PGSIZE);
+  if(mappages(p->pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){
+    kfree(mem);
+    p->killed = 1;
   }
 }
