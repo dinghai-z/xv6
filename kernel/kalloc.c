@@ -14,6 +14,11 @@ void freerange(void *pa_start, void *pa_end);
 extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
 
+#define ALLOC_PAGES ((PHYSTOP - KERNBASE) / PGSIZE)
+uint32 page_ref[ALLOC_PAGES];
+#define PA2PAGE_REF_INDEX(pa) ((pa - KERNBASE) / PGSIZE)
+#define PA2PAGE_REF(pa) page_ref[PA2PAGE_REF_INDEX(pa)]
+
 struct run {
   struct run *next;
 };
@@ -51,14 +56,16 @@ kfree(void *pa)
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
-  // Fill with junk to catch dangling refs.
-  memset(pa, 1, PGSIZE);
-
-  r = (struct run*)pa;
-
   acquire(&kmem.lock);
-  r->next = kmem.freelist;
-  kmem.freelist = r;
+  if(--PA2PAGE_REF((uint64)pa) == 0){
+    // Fill with junk to catch dangling refs.
+    memset(pa, 1, PGSIZE);
+
+    r = (struct run*)pa;
+
+    r->next = kmem.freelist;
+    kmem.freelist = r;
+  }
   release(&kmem.lock);
 }
 
@@ -72,11 +79,25 @@ kalloc(void)
 
   acquire(&kmem.lock);
   r = kmem.freelist;
-  if(r)
+  if(r){
     kmem.freelist = r->next;
+    PA2PAGE_REF((uint64)r) = 1;
+  }
   release(&kmem.lock);
 
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
+}
+
+void inc_page_ref(uint64 pa){
+  // acquire(&kmem.lock);
+  PA2PAGE_REF(pa)++;
+  // release(&kmem.lock);
+}
+
+void dec_page_ref(uint64 pa){
+  // acquire(&kmem.lock);
+  PA2PAGE_REF(pa)--;
+  // release(&kmem.lock);
 }

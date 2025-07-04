@@ -354,6 +354,7 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
     if(mappages(new, i, PGSIZE, (uint64)pa, flags) != 0){
       goto err;
     }
+    // inc_page_ref(i);
   }
   return 0;
 
@@ -376,12 +377,14 @@ int alloc4cow(pagetable_t pagetable, uint64 va){
   flags |= PTE_W;
   flags &= ~PTE_COW;
   //源pa引用计数-1
+  // dec_page_ref(pa);
+  // kfree(pa);
   *pte = 0;
   if((mem = kalloc()) == 0){
     goto err;
   }
   memmove(mem, (char*)pa, PGSIZE);
-  if(mappages(pagetable, va, PGSIZE, (uint64)mem, flags) != 0){
+  if(mappages(pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)mem, flags) != 0){
     kfree(mem);
     goto err;
   }
