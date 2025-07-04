@@ -127,6 +127,12 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  p->alarm_ticks = 0;
+  p->alarm_period = 0;
+  p->alarm_cb = 0;
+  p->alarm_cb_executing = 0;
+  p->alarm_trapframe = 0;
+
   return p;
 }
 
@@ -150,6 +156,9 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+
+  if(p->alarm_trapframe)kfree((void*)p->alarm_trapframe);
+  p->alarm_trapframe = 0;
 }
 
 // Create a user page table for a given process,
@@ -294,6 +303,19 @@ fork(void)
   pid = np->pid;
 
   np->state = RUNNABLE;
+
+  np->alarm_ticks = p->alarm_ticks;
+  np->alarm_period = p->alarm_period;
+  np->alarm_cb = p->alarm_cb;
+  np->alarm_cb_executing = p->alarm_cb_executing;
+  if(p->alarm_trapframe){
+    if((np->alarm_trapframe = (struct trapframe *)kalloc()) == 0){
+      return -1;
+    }
+    *(np->alarm_trapframe) = *(p->alarm_trapframe);
+  } else {
+    np->alarm_trapframe = 0;
+  }
 
   release(&np->lock);
 

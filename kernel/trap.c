@@ -77,8 +77,16 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2){
+    //保存寄存器，修改返回地址以异步执行回调，同时记录正在执行回调状态以避免中断重入
+    if(p->alarm_period != 0 && p->alarm_cb_executing == 0 && (++p->alarm_ticks >= p->alarm_period)){
+      p->alarm_ticks = 0;
+      p->alarm_cb_executing = 1;
+      *(p->alarm_trapframe) = *(p->trapframe);
+      p->trapframe->epc = p->alarm_cb;
+    }
     yield();
+  }
 
   usertrapret();
 }
