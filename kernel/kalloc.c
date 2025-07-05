@@ -15,7 +15,7 @@ extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
 
 #define ALLOC_PAGES ((PHYSTOP - KERNBASE) / PGSIZE)
-uint32 page_ref[ALLOC_PAGES];
+static int page_ref[ALLOC_PAGES];
 #define PA2PAGE_REF_INDEX(pa) ((pa - KERNBASE) / PGSIZE)
 #define PA2PAGE_REF(pa) page_ref[PA2PAGE_REF_INDEX(pa)]
 
@@ -31,6 +31,7 @@ struct {
 void
 kinit()
 {
+  memset(page_ref, 0, sizeof(page_ref));
   initlock(&kmem.lock, "kmem");
   freerange(end, (void*)PHYSTOP);
 }
@@ -57,7 +58,8 @@ kfree(void *pa)
     panic("kfree");
 
   acquire(&kmem.lock);
-  if(--PA2PAGE_REF((uint64)pa) == 0){
+  if(--PA2PAGE_REF((uint64)pa) <= 0)
+  {
     // Fill with junk to catch dangling refs.
     memset(pa, 1, PGSIZE);
 
@@ -91,13 +93,17 @@ kalloc(void)
 }
 
 void inc_page_ref(uint64 pa){
-  // acquire(&kmem.lock);
+  acquire(&kmem.lock);
   PA2PAGE_REF(pa)++;
-  // release(&kmem.lock);
+  release(&kmem.lock);
 }
 
 void dec_page_ref(uint64 pa){
-  // acquire(&kmem.lock);
+  acquire(&kmem.lock);
   PA2PAGE_REF(pa)--;
-  // release(&kmem.lock);
+  release(&kmem.lock);
+}
+
+int get_page_ref(uint64 pa){
+  return PA2PAGE_REF(pa);
 }

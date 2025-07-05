@@ -65,6 +65,7 @@ void            kfree(void *);
 void            kinit(void);
 void            dec_page_ref(uint64 pa);
 void            inc_page_ref(uint64 pa);
+int             get_page_ref(uint64 pa);
 
 // log.c
 void            initlog(int, struct superblock*);

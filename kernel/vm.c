@@ -5,6 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
+#include "spinlock.h"
+#include "proc.h"
 
 /*
  * the kernel's page table.
@@ -348,13 +350,16 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
     if((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
     pa = PTE2PA(*pte);
-    *pte &= ~PTE_W;
-    *pte |= PTE_COW;
+    if(*pte & PTE_W){
+      *pte &= ~PTE_W;
+      *pte |= PTE_COW;
+    }
     flags = PTE_FLAGS(*pte);
     if(mappages(new, i, PGSIZE, (uint64)pa, flags) != 0){
       goto err;
     }
-    // inc_page_ref(i);
+    inc_page_ref(pa);
+    // printf("uvmcopy pa:%p, ref: %d\n", pa, get_page_ref(pa));
   }
   return 0;
 
@@ -368,23 +373,27 @@ int alloc4cow(pagetable_t pagetable, uint64 va){
   uint64 pa;
   char *mem;
   uint flags;
-  if((pte = walk(pagetable, va, 0)) == 0)
+  if((pte = walk(pagetable, va, 0)) == 0){
+    printf("alloc4cow walk error\n");
     goto err;
+  }
   if((*pte & PTE_V) == 0 || (*pte & PTE_COW) == 0)
     goto err;
   pa = PTE2PA(*pte);
   flags = PTE_FLAGS(*pte);
   flags |= PTE_W;
   flags &= ~PTE_COW;
-  //源pa引用计数-1
-  // dec_page_ref(pa);
-  // kfree(pa);
-  *pte = 0;
+
   if((mem = kalloc()) == 0){
+    printf("alloc4cow kalloc error\n");
     goto err;
   }
   memmove(mem, (char*)pa, PGSIZE);
+  //源pa引用计数-1，为0则释放
+  kfree((char *)pa);
+  *pte = 0;
   if(mappages(pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)mem, flags) != 0){
+    printf("alloc4cow mappages error\n");
     kfree(mem);
     goto err;
   }
@@ -415,6 +424,9 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
   uint64 n, va0, pa0;
 
   while(len > 0){
+    if(dstva < myproc()->sz)
+      alloc4cow(pagetable, dstva);
+    
     va0 = PGROUNDDOWN(dstva);
     pa0 = walkaddr(pagetable, va0);
     if(pa0 == 0)
