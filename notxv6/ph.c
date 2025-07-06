@@ -17,6 +17,21 @@ struct entry *table[NBUCKET];
 int keys[NKEYS];
 int nthread = 1;
 
+pthread_mutex_t hash_bucket_locks[NBUCKET];            // 声明锁
+void hash_bucket_locks_init(){
+  for(int i = 0; i < NBUCKET; i++){
+    pthread_mutex_init(&(hash_bucket_locks[i]), NULL); // 初始化锁
+  }
+}
+
+void hash_bucket_entry_lock(int i){
+  pthread_mutex_lock(&(hash_bucket_locks[i]));       // 获取锁
+}
+
+void hash_bucket_entry_unlock(int i){
+  pthread_mutex_unlock(&(hash_bucket_locks[i]));     // 释放锁
+}
+
 double
 now()
 {
@@ -40,6 +55,8 @@ void put(int key, int value)
 {
   int i = key % NBUCKET;
 
+  hash_bucket_entry_lock(i);
+
   // is the key already present?
   struct entry *e = 0;
   for (e = table[i]; e != 0; e = e->next) {
@@ -53,6 +70,8 @@ void put(int key, int value)
     // the new is new.
     insert(key, value, &table[i], table[i]);
   }
+  
+  hash_bucket_entry_unlock(i);
 }
 
 static struct entry*
@@ -60,11 +79,13 @@ get(int key)
 {
   int i = key % NBUCKET;
 
+  hash_bucket_entry_lock(i);
 
   struct entry *e = 0;
   for (e = table[i]; e != 0; e = e->next) {
     if (e->key == key) break;
   }
+  hash_bucket_entry_unlock(i);
 
   return e;
 }
@@ -107,6 +128,9 @@ main(int argc, char *argv[])
     fprintf(stderr, "Usage: %s nthreads\n", argv[0]);
     exit(-1);
   }
+
+  hash_bucket_locks_init();
+
   nthread = atoi(argv[1]);
   tha = malloc(sizeof(pthread_t) * nthread);
   srandom(0);
