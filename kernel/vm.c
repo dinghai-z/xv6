@@ -510,3 +510,24 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return -1;
   }
 }
+
+//打印页表
+void vmprint(pagetable_t pagetable){
+  pagetable_t pagetable_level1 = pagetable;
+  printf("page table %p\n", (char *)pagetable_level1);
+  for(int i = 0; i != 512; i++){
+    if(!(pagetable_level1[i] & PTE_V))continue;
+    pagetable_t pagetable_level2 = (pagetable_t)PTE2PA(pagetable_level1[i]);
+    printf("..%d: pte %p pa %p\n", i, (char *)pagetable_level1[i], (char *)pagetable_level2);
+    for(int j = 0; j != 512; j++){
+      if(!(pagetable_level2[j] & PTE_V))continue;
+      pagetable_t pagetable_level3 = (pagetable_t)PTE2PA(pagetable_level2[j]);
+      printf(".. ..%d: pte %p pa %p\n", j, (char *)pagetable_level2[j], (char *)pagetable_level3);
+      for(int k = 0; k != 512; k++){
+        if(!(pagetable_level3[k] & PTE_V))continue;
+        uint64 phyaddr = (uint64)PTE2PA(pagetable_level3[k]);
+        printf(".. .. ..%d: pte %p pa %p\n", k, (char *)pagetable_level3[k], (char *)phyaddr);
+      }
+    }
+  }
+}
