@@ -54,6 +54,15 @@ cpuid()
   return id;
 }
 
+int
+cpuid_safe()
+{
+  push_off();
+  int id = r_tp();
+  return id;
+  pop_off();
+}
+
 // Return this CPU's cpu struct.
 // Interrupts must be disabled.
 struct cpu*
